@@ -12,6 +12,16 @@ Because the CGI itself still runs as the hosting user, the only capability neede
 
 Tested on LiteSpeed Enterprise 6.3.4 with CloudLinux and DirectAdmin. Fixed in 6.3.7 (vendor advisory, September 2026; no CVE assigned at the time of testing).
 
+DirectAdmin is not a requirement; it was only the environment used for testing. The defaults `--ftp-dir public_html` and `/home/<ftp-user>` match its layout and can be changed with `--ftp-dir` and `--home` for cPanel, Plesk or custom setups.
+
+## Requirements
+
+- LiteSpeed Enterprise/ADC with `lscgid` handling CGI (verified on 6.3.4).
+- A virtual host with CGI enabled where the site user may set `Options +ExecCGI`, `AddHandler` and `SetEnv` from `.htaccess` (`.htaccess` overrides allowed). Sites that only run PHP through `lsphp` and disable external CGI scripts do not reach the vulnerable code path.
+- An existing root-owned, non-symlink file that cron parses, such as `/etc/crontab`.
+- A way to write files into the docroot (FTP, SFTP, file manager) and reach the site over HTTP(S).
+
+
 ## Technical details
 
 `lscgid` stores the request's parsed environment in a struct. The stderr log path is at offset `+0xa0` and is populated from the `LS_STDERR_LOG` variable. `SetEnv` entries from `.htaccess` are merged into the same environment, so a user-controlled value reaches the field.
