@@ -26,6 +26,8 @@ Chain
 
 Tested against LiteSpeed Enterprise 6.3.4 on CloudLinux / DirectAdmin
 (shared hosting, PHP/CGI enabled, AllowOverride enabled). Fixed in 6.3.7.
+CVE-2026-163990 (OpenLiteSpeed 1.9.2 is affected via RewriteRule
+[E=LS_STDERR_LOG:...] instead of SetEnv; fixed in 1.9.3).
 
 Usage
 -----

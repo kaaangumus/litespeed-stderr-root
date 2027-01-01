@@ -2,6 +2,8 @@
 
 Privilege escalation from a shared-hosting user to root on LiteSpeed Enterprise 6.3.4 through the internal `LS_STDERR_LOG` variable.
 
+**CVE-2026-163990** — CVSS 4.0: 7.7 HIGH (`CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N`), CWE-669. Found by Kaan Gümüş.
+
 The exploit is a single Python 3 file with no dependencies: `lsws_stderr_root.py`.
 
 ## Summary
@@ -10,13 +12,13 @@ LiteSpeed's CGI helper, `lscgid`, runs as root and drops privileges only after s
 
 Because the CGI itself still runs as the hosting user, the only capability needed is CGI execution plus `.htaccess` overrides, both of which are standard on DirectAdmin/cPanel shared hosting.
 
-Tested on LiteSpeed Enterprise 6.3.4 with CloudLinux and DirectAdmin. Fixed in 6.3.7 (vendor advisory, September 2026; no CVE assigned at the time of testing).
+Tested on LiteSpeed Enterprise 6.3.4 with CloudLinux and DirectAdmin. OpenLiteSpeed 1.9.2 is affected by the same flaw through a slightly different `.htaccess` vector (see below). Fixed in LiteSpeed Enterprise 6.3.7 Build 0 (14 September 2026) and OpenLiteSpeed 1.9.3.
 
 DirectAdmin is not a requirement; it was only the environment used for testing. The defaults `--ftp-dir public_html` and `/home/<ftp-user>` match its layout and can be changed with `--ftp-dir` and `--home` for cPanel, Plesk or custom setups.
 
 ## Requirements
 
-- LiteSpeed Enterprise/ADC with `lscgid` handling CGI (verified on 6.3.4).
+- LiteSpeed Enterprise/ADC with `lscgid` handling CGI (verified on 6.3.4), or OpenLiteSpeed < 1.9.3 (verified on 1.9.2).
 - A virtual host with CGI enabled where the site user may set `Options +ExecCGI`, `AddHandler` and `SetEnv` from `.htaccess` (`.htaccess` overrides allowed). Sites that only run PHP through `lsphp` and disable external CGI scripts do not reach the vulnerable code path.
 - An existing root-owned, non-symlink file that cron parses, such as `/etc/crontab`.
 - A way to write files into the docroot (FTP, SFTP, file manager) and reach the site over HTTP(S).
@@ -33,6 +35,24 @@ In `execute_cgi()`, `lscgid` calls `fixStderrLogPermission()` **before** `apply_
 - it must be owned by a different uid than the requesting user (`st_uid != req->uid`, and the requester is not uid 0).
 
 If those pass, it calls `open(path, O_WRONLY|O_CREAT, 0644)` as root and `dup2()`s the result onto fd 2. The file is opened **without** `O_TRUNC` and without `O_APPEND`, so the CGI's stderr is written starting at offset 0 of the file, overwriting the original contents from the beginning.
+
+### OpenLiteSpeed 1.9.2
+
+The same `LS_STDERR_LOG` handling exists in OpenLiteSpeed's `lscgid` 1.9.2. Differences:
+
+- `.htaccess` in OLS follows the rewrite syntax rather than Apache's `SetEnv`:
+
+  ```apache
+  Options +ExecCGI
+  AddHandler cgi-script .cgix
+  RewriteEngine On
+  RewriteRule ^ - [E=LS_STDERR_LOG:/etc/crontab]
+  ```
+
+- The path check uses `lstat()`: the target must be an existing regular file, not a symlink, and `st_uid != m_uid && m_uid > 0`.
+- The file is opened with `O_WRONLY|O_APPEND`, so the overwrite starts at the current end of the file instead of offset 0. An upper cron file whose contents can be appended to without breaking it, or a target that cron tolerates trailing entries in, is needed for the same effect.
+
+Fixed in OpenLiteSpeed 1.9.3.
 
 ## Exploit flow
 
@@ -114,9 +134,15 @@ After a successful run:
 
 ## Mitigation
 
-- Upgrade to LiteSpeed Enterprise/ADC 6.3.7 or later.
+- Upgrade to LiteSpeed Enterprise/ADC 6.3.7 or later, or OpenLiteSpeed 1.9.3 or later.
 - If upgrading is not possible, disable `.htaccess` overrides for untrusted users (`AllowOverride None`) or disable CGI execution for them.
 - A hosting-wide workaround is to not let user-owned `.htaccess` set environment variables consumed by the server's own CGI launcher.
+
+## References
+
+- CVE-2026-163990 — https://www.cve.org/CVERecord?id=CVE-2026-163990
+- LiteSpeed Enterprise release log — https://www.litespeedtech.com/products/litespeed-web-server/release-log
+- OpenLiteSpeed v1.9.3 release notes — https://github.com/litespeedtech/openlitespeed/releases/tag/v1.9.3
 
 ## Disclaimer
 
